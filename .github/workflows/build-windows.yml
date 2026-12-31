@@ -22,11 +22,10 @@ jobs:
           host: windows
           target: desktop
           arch: win64_msvc2022_64
-          modules: ''
           cache: true
 
       - name: Configure
-        run: cmake -S . -B build -A x64 -DCMAKE_PREFIX_PATH="$env:Qt6_DIR/.."
+        run: cmake -S . -B build -A x64
 
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -36,12 +35,9 @@ jobs:
         run: |
           $exe = Get-ChildItem -Path build -Filter 'ExteraGram-PC.exe' -Recurse | Select-Object -First 1
           if (-not $exe) { throw 'ExteraGram-PC.exe was not produced.' }
-          $deploy = Join-Path $exe.DirectoryName 'windeployqt.exe'
-          if (-not (Test-Path $deploy)) {
-            $deploy = Get-ChildItem -Path $env:Qt6_DIR -Filter 'windeployqt.exe' -Recurse | Select-Object -First 1 -ExpandProperty FullName
-          }
-          if (-not $deploy) { throw 'windeployqt.exe was not found.' }
-          & $deploy --release --no-translations $exe.FullName
+          $deployCommand = Get-Command windeployqt.exe -ErrorAction SilentlyContinue
+          if (-not $deployCommand) { throw 'windeployqt.exe was not found on PATH.' }
+          & $deployCommand.Source --release --no-translations $exe.FullName
           if ($LASTEXITCODE -ne 0) { throw 'windeployqt failed.' }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item (Join-Path $exe.DirectoryName '*') dist -Recurse -Force
