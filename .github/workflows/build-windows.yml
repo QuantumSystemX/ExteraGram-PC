@@ -1,0 +1,56 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: ''
+          cache: true
+
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DCMAKE_PREFIX_PATH="$env:Qt6_DIR/.."
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Deploy Qt runtime
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path build -Filter 'ExteraGram-PC.exe' -Recurse | Select-Object -First 1
+          if (-not $exe) { throw 'ExteraGram-PC.exe was not produced.' }
+          $deploy = Join-Path $exe.DirectoryName 'windeployqt.exe'
+          if (-not (Test-Path $deploy)) {
+            $deploy = Get-ChildItem -Path $env:Qt6_DIR -Filter 'windeployqt.exe' -Recurse | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $deploy) { throw 'windeployqt.exe was not found.' }
+          & $deploy --release --no-translations $exe.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'windeployqt failed.' }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item (Join-Path $exe.DirectoryName '*') dist -Recurse -Force
+          Compress-Archive -Path 'dist/*' -DestinationPath 'ExteraGram-PC-Windows-x64.zip' -Force
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ExteraGram-PC-Windows-x64
+          path: ExteraGram-PC-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
